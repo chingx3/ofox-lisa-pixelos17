@@ -96,10 +96,10 @@ def main() -> int:
     dtbo = dtbo_raw[:dtbo_total]
 
     out_dir = os.path.abspath(args.out_dir)
-    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(os.path.join(out_dir, "dtb"), exist_ok=True)
     outputs = [
         ("Image", kernel),
-        ("dtb.img", dtb),
+        (os.path.join("dtb", "lisa.dtb"), dtb),
         ("dtbo.img", dtbo),
     ]
     for name, payload in outputs:
