@@ -19,7 +19,7 @@ on:
         default: false
         type: boolean
       build_jobs:
-        description: "Parallel Ninja jobs for m bootimage/vendorbootimage (2 is safest for 16 GB RAM)"
+        description: "Parallel Ninja jobs for m vendorbootimage (2 is safest for 16 GB RAM)"
         required: false
         default: "2"
         type: choice
@@ -261,13 +261,19 @@ jobs:
 
           df -h
 
-      - name: Copy lisa device tree
+      - name: Copy lisa device tree and clone qcom bootctrl
         run: |
           set -euo pipefail
           mkdir -p "$BUILD_DIR/orangefox/device/xiaomi/lisa"
           rsync -a --exclude='.git' --exclude='.github' \
             "$GITHUB_WORKSPACE/" \
             "$BUILD_DIR/orangefox/device/xiaomi/lisa/"
+
+          mkdir -p "$BUILD_DIR/orangefox/hardware/qcom-caf"
+          rm -rf "$BUILD_DIR/orangefox/hardware/qcom-caf/bootctrl"
+          git clone --depth=1 -b lineage-23.2-caf \
+            https://github.com/LineageOS/android_hardware_qcom_bootctrl.git \
+            "$BUILD_DIR/orangefox/hardware/qcom-caf/bootctrl"
 
       - name: Download latest official Magisk
         env:
@@ -353,7 +359,7 @@ jobs:
                   raise SystemExit(1)
           PY
 
-      - name: Build OrangeFox boot/vendor_boot image
+      - name: Build OrangeFox vendor_boot image
         shell: bash
         env:
           FOX_VARIANT: ${{ env.VALIDATED_FOX_VARIANT }}
@@ -375,7 +381,7 @@ jobs:
 
           source build/envsetup.sh
           lunch twrp_lisa-bp2a-eng
-          m -j"$VALIDATED_BUILD_JOBS" bootimage
+          m -j"$VALIDATED_BUILD_JOBS" vendorbootimage
 
       - name: Collect and verify build outputs
         run: |
@@ -425,6 +431,7 @@ jobs:
               f"manifest_commit={git_rev(os.path.join(fox_root, '.repo', 'manifests'))}",
               f"bootable_recovery_commit={git_rev(os.path.join(fox_root, 'bootable', 'recovery'))}",
               f"vendor_recovery_commit={git_rev(os.path.join(fox_root, 'vendor', 'recovery'))}",
+              f"bootctrl_commit={git_rev(os.path.join(fox_root, 'hardware', 'qcom-caf', 'bootctrl'))}",
               f"fox_variant={os.environ.get('VALIDATED_FOX_VARIANT', '')}",
               f"of_maintainer={os.environ.get('VALIDATED_MAINTAINER', '')}",
               f"magisk_source={os.environ.get('MAGISK_SOURCE', 'unknown')}",

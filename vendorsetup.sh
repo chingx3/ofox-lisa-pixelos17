@@ -41,6 +41,8 @@ if [ "$1" = "$FDEVICE" -o "$FOX_BUILD_DEVICE" = "$FDEVICE" ]; then
     export FOX_VARIANT="${FOX_VARIANT:-PixelOS17}"
     export FOX_VIRTUAL_AB_DEVICE=1
     export FOX_AB_DEVICE=1
+    export FOX_VENDOR_BOOT_RECOVERY=1
+    export FOX_RECOVERY_VENDOR_BOOT_PARTITION="/dev/block/bootdevice/by-name/vendor_boot"
     export FOX_RECOVERY_SYSTEM_PARTITION="/dev/block/mapper/system"
     export FOX_RECOVERY_VENDOR_PARTITION="/dev/block/mapper/vendor"
     export FOX_USE_BASH_SHELL=1

@@ -70,6 +70,7 @@ BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 
 BOARD_BOOT_HEADER_VERSION := 3
 BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
+BOARD_INCLUDE_DTB_IN_BOOTIMG := true
 
 
 BOARD_KERNEL_IMAGE_NAME := Image
@@ -97,7 +98,7 @@ AB_OTA_PARTITIONS := \
     vendor_dlkm \
     vendor_boot
 
-BOARD_USES_RECOVERY_AS_BOOT := true
+BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT := true
 TARGET_NO_RECOVERY := true
 
 # Crypto
