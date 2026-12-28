@@ -368,6 +368,7 @@ jobs:
           set -eo pipefail
           cd "$BUILD_DIR/orangefox"
           export ALLOW_MISSING_DEPENDENCIES=true
+          export OVERRIDE_ENABLE_UFFD_GC=false
           export FOX_BUILD_DEVICE=lisa
           export USE_CCACHE=0
           export GOGC=50
