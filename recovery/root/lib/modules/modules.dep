@@ -1,0 +1,11 @@
+/lib/modules/goodix_core.ko: /lib/modules/xiaomi_touch.ko /lib/modules/msm_drm.ko /lib/modules/hwid.ko
+/lib/modules/q6_notifier_dlkm.ko: /lib/modules/q6_pdr_dlkm.ko
+/lib/modules/qti_battery_charger_main.ko: /lib/modules/msm_drm.ko
+/lib/modules/q6_pdr_dlkm.ko:
+/lib/modules/xiaomi_touch.ko:
+/lib/modules/hwid.ko:
+/lib/modules/apr_dlkm.ko: /lib/modules/q6_notifier_dlkm.ko /lib/modules/q6_pdr_dlkm.ko /lib/modules/mmhardware_sysfs_dlkm.ko /lib/modules/snd_event_dlkm.ko
+/lib/modules/snd_event_dlkm.ko:
+/lib/modules/msm_drm.ko:
+/lib/modules/adsp_loader_dlkm.ko: /lib/modules/apr_dlkm.ko /lib/modules/q6_notifier_dlkm.ko /lib/modules/q6_pdr_dlkm.ko /lib/modules/mmhardware_sysfs_dlkm.ko /lib/modules/snd_event_dlkm.ko
+/lib/modules/mmhardware_sysfs_dlkm.ko:

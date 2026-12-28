@@ -3,6 +3,7 @@
 
 # Prebuilt binaries / blobs
 *.so binary
+*.ko binary
 *.img binary
 *.gz binary
 *.dtb binary
