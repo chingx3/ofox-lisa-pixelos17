@@ -1,0 +1,496 @@
+name: Build OrangeFox R12.0 (lisa - PixelOS 17)
+
+on:
+  workflow_dispatch:
+    inputs:
+      fox_variant:
+        description: "OrangeFox build variant label"
+        required: true
+        default: "PixelOS17"
+        type: string
+      maintainer:
+        description: "Maintainer name (OF_MAINTAINER)"
+        required: true
+        default: "Termux"
+        type: string
+      publish_release:
+        description: "Publish artifacts as a GitHub Release"
+        required: false
+        default: false
+        type: boolean
+      build_jobs:
+        description: "Parallel Ninja jobs for m bootimage/vendorbootimage (2 is safest for 16 GB RAM)"
+        required: false
+        default: "2"
+        type: choice
+        options:
+          - "2"
+          - "3"
+          - "4"
+      sync_jobs:
+        description: "Parallel repo sync jobs"
+        required: false
+        default: "8"
+        type: choice
+        options:
+          - "4"
+          - "8"
+      allow_bundled_magisk:
+        description: "Allow fallback to OrangeFox bundled Magisk if GitHub API download fails"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build OrangeFox for lisa (fox_16.0)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      build_tag: ${{ steps.prep_env.outputs.build_tag }}
+      artifact_name: ${{ steps.prep_env.outputs.artifact_name }}
+      fox_variant: ${{ steps.validate_inputs.outputs.fox_variant }}
+
+    steps:
+      - name: Checkout device tree
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate workflow inputs
+        id: validate_inputs
+        env:
+          INPUT_FOX_VARIANT: ${{ inputs.fox_variant }}
+          INPUT_MAINTAINER: ${{ inputs.maintainer }}
+          INPUT_BUILD_JOBS: ${{ inputs.build_jobs || '2' }}
+          INPUT_SYNC_JOBS: ${{ inputs.sync_jobs || '8' }}
+          INPUT_ALLOW_BUNDLED_MAGISK: ${{ inputs.allow_bundled_magisk || false }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$INPUT_FOX_VARIANT" =~ ^[A-Za-z0-9._-]{1,40}$ ]]; then
+            echo "Error: fox_variant must match ^[A-Za-z0-9._-]{1,40}$"
+            exit 1
+          fi
+          if [[ ! "$INPUT_MAINTAINER" =~ ^[A-Za-z0-9._\ -]{1,64}$ ]]; then
+            echo "Error: maintainer must match ^[A-Za-z0-9._ -]{1,64}$"
+            exit 1
+          fi
+          if [[ ! "$INPUT_BUILD_JOBS" =~ ^[234]$ ]]; then
+            echo "Error: build_jobs must be 2, 3, or 4"
+            exit 1
+          fi
+          if [[ ! "$INPUT_SYNC_JOBS" =~ ^(4|8)$ ]]; then
+            echo "Error: sync_jobs must be 4 or 8"
+            exit 1
+          fi
+          if [[ ! "$INPUT_ALLOW_BUNDLED_MAGISK" =~ ^(true|false)$ ]]; then
+            echo "Error: allow_bundled_magisk must be true or false"
+            exit 1
+          fi
+          echo "fox_variant=$INPUT_FOX_VARIANT" >> "$GITHUB_OUTPUT"
+          echo "maintainer=$INPUT_MAINTAINER" >> "$GITHUB_OUTPUT"
+          echo "VALIDATED_FOX_VARIANT=$INPUT_FOX_VARIANT" >> "$GITHUB_ENV"
+          echo "VALIDATED_MAINTAINER=$INPUT_MAINTAINER" >> "$GITHUB_ENV"
+          echo "VALIDATED_BUILD_JOBS=$INPUT_BUILD_JOBS" >> "$GITHUB_ENV"
+          echo "VALIDATED_SYNC_JOBS=$INPUT_SYNC_JOBS" >> "$GITHUB_ENV"
+          echo "ALLOW_BUNDLED_MAGISK=$INPUT_ALLOW_BUNDLED_MAGISK" >> "$GITHUB_ENV"
+
+      - name: Free runner disk space and select build directory
+        id: prep_env
+        run: |
+          set -euo pipefail
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/local/share/chromium \
+            /usr/share/swift \
+            /usr/local/julia* \
+            /usr/local/lib/node_modules || true
+          if command -v docker >/dev/null 2>&1; then
+            sudo docker system prune -af || true
+          fi
+          sudo apt-get clean || true
+
+          df -h
+          free -h
+
+          root_avail=$(df --output=avail -B1 / | tail -n 1 | tr -d ' ')
+          mnt_avail=0
+          if mountpoint -q /mnt 2>/dev/null; then
+            mnt_avail=$(df --output=avail -B1 /mnt | tail -n 1 | tr -d ' ')
+          fi
+
+          if [ "$mnt_avail" -gt "$root_avail" ]; then
+            BUILD_DIR="/mnt/ofox-build"
+          else
+            BUILD_DIR="/opt/ofox-build"
+          fi
+
+          sudo mkdir -p "$BUILD_DIR"
+          sudo chown -R "$(id -u):$(id -g)" "$BUILD_DIR"
+
+          build_tag="$(date +%Y%m%d-%H%M)"
+          artifact_name="OrangeFox-R12.0-lisa-${VALIDATED_FOX_VARIANT}-${build_tag}"
+          echo "BUILD_DIR=$BUILD_DIR" >> "$GITHUB_ENV"
+          echo "BUILD_TAG=$build_tag" >> "$GITHUB_ENV"
+          echo "ARTIFACT_NAME=$artifact_name" >> "$GITHUB_ENV"
+          echo "build_tag=$build_tag" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$artifact_name" >> "$GITHUB_OUTPUT"
+          echo "Selected BUILD_DIR=$BUILD_DIR (root_avail=$root_avail, mnt_avail=$mnt_avail)"
+
+      - name: Configure zram and swap for Soong
+        run: |
+          set -euo pipefail
+          sudo modprobe zram 2>/dev/null || true
+          zdev=""
+
+          if command -v zramctl >/dev/null 2>&1; then
+            zdev=$(sudo zramctl --find --size 12G --algorithm zstd 2>/dev/null || sudo zramctl --find --size 12G 2>/dev/null || true)
+          fi
+
+          if [ -z "$zdev" ] && [ -b /dev/zram0 ]; then
+            sudo swapoff /dev/zram0 2>/dev/null || true
+            echo 1 | sudo tee /sys/block/zram0/reset >/dev/null
+            if [ -e /sys/block/zram0/comp_algorithm ]; then
+              echo zstd | sudo tee /sys/block/zram0/comp_algorithm >/dev/null || true
+            fi
+            echo 12G | sudo tee /sys/block/zram0/disksize >/dev/null
+            zdev="/dev/zram0"
+          fi
+
+          if [ -n "$zdev" ]; then
+            echo "Activating 12G zram device: $zdev"
+            sudo mkswap "$zdev"
+            sudo swapon -p 100 "$zdev"
+          else
+            echo "WARNING: Failed to configure a 12G zram device!"
+          fi
+
+          swap_dir="/"
+          if mountpoint -q /mnt 2>/dev/null; then
+            case "$BUILD_DIR" in
+              /mnt*) swap_dir="/" ;;
+              *) swap_dir="/mnt" ;;
+            esac
+          fi
+
+          avail_gb=$(df --output=avail -BG "$swap_dir" | tail -n 1 | tr -dc '0-9')
+          swap_gb=0
+          if [ "$swap_dir" != "/" ] || mountpoint -q /mnt 2>/dev/null; then
+            if [ "$swap_dir" = "/mnt" ] || [[ "$BUILD_DIR" == /mnt* ]]; then
+              if [ "$avail_gb" -ge 18 ]; then
+                swap_gb=16
+              fi
+            fi
+          fi
+
+          if [ "$swap_gb" -eq 0 ]; then
+            if [ "$avail_gb" -ge 105 ]; then
+              swap_gb=16
+            elif [ "$avail_gb" -ge 95 ]; then
+              swap_gb=12
+            fi
+          fi
+
+          if [ "$swap_gb" -gt 0 ]; then
+            swap_file="${swap_dir%/}/swapfile_ofox"
+            echo "Creating ${swap_gb}G swapfile at $swap_file (avail=${avail_gb}G)"
+            sudo fallocate -l "${swap_gb}G" "$swap_file"
+            sudo chmod 600 "$swap_file"
+            sudo mkswap "$swap_file"
+            sudo swapon -p 10 "$swap_file"
+          else
+            echo "Skipping disk swapfile (avail=${avail_gb}G on $swap_dir); relying on zram"
+          fi
+
+          free -h
+          swapon --show || true
+          zramctl || true
+
+      - name: Install build dependencies and repo tool
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            aria2 bc bison build-essential ccache cpio curl flex g++-multilib gcc-multilib \
+            git git-lfs gnupg gperf imagemagick libarchive-tools libbz2-dev liblz4-tool \
+            libncurses6 libncurses-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils \
+            lzma lzop pngcrush python3 python-is-python3 rsync schedtool squashfs-tools \
+            unzip xsltproc xz-utils zip zlib1g-dev zstd
+          sudo apt-get clean
+
+          sudo curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
+          sudo chmod a+rx /usr/local/bin/repo
+          repo --version
+
+      - name: Sync OrangeFox fox_16.0 manifest
+        run: |
+          set -euo pipefail
+          mkdir -p "$BUILD_DIR/orangefox"
+          cd "$BUILD_DIR/orangefox"
+
+          git config --global user.name "OrangeFox Builder"
+          git config --global user.email "builder@users.noreply.github.com"
+          git config --global color.ui false
+
+          repo init --depth=1 -u https://gitlab.com/OrangeFox/Manifest.git -b fox_16.0
+
+          attempt=1
+          max_attempts=4
+          until repo sync -c -j"$VALIDATED_SYNC_JOBS" --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune; do
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "repo sync failed after $max_attempts attempts"
+              exit 1
+            fi
+            echo "repo sync attempt $attempt failed; retrying in 30s..."
+            attempt=$((attempt + 1))
+            sleep 30
+          done
+
+          echo "Reclaiming disk space from heavy .repo caches..."
+          for sub in prebuilts external frameworks packages art cts sdk test tools; do
+            rm -rf ".repo/projects/$sub" ".repo/project-objects/platform/$sub" ".repo/project-objects/platform/$sub"* 2>/dev/null || true
+          done
+          rm -rf prebuilts/clang/host/darwin-x86 2>/dev/null || true
+
+          df -h
+
+      - name: Copy lisa device tree
+        run: |
+          set -euo pipefail
+          mkdir -p "$BUILD_DIR/orangefox/device/xiaomi/lisa"
+          rsync -a --exclude='.git' --exclude='.github' \
+            "$GITHUB_WORKSPACE/" \
+            "$BUILD_DIR/orangefox/device/xiaomi/lisa/"
+
+      - name: Download latest official Magisk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, time, urllib.request, zipfile
+
+          build_dir = os.environ["BUILD_DIR"]
+          out_path = os.path.join(build_dir, "Magisk.zip")
+          env_path = os.environ["GITHUB_ENV"]
+          allow_fallback = os.environ.get("ALLOW_BUNDLED_MAGISK", "false").lower() == "true"
+          headers = {"User-Agent": "OrangeFox-Action-Builder"}
+          token = os.environ.get("GH_TOKEN", "")
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          last_err = None
+          for attempt in range(1, 4):
+              try:
+                  req = urllib.request.Request(
+                      "https://api.github.com/repos/topjohnwu/Magisk/releases/latest",
+                      headers=headers,
+                  )
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      rel = json.loads(resp.read().decode("utf-8"))
+                  tag = rel.get("tag_name", "unknown")
+                  asset = next(
+                      (a for a in rel.get("assets", []) if a["name"].startswith("Magisk-v") and a["name"].endswith(".apk")),
+                      None,
+                  )
+                  if not asset:
+                      raise RuntimeError("No Magisk-v*.apk asset found in latest release")
+
+                  dl_req = urllib.request.Request(
+                      asset["browser_download_url"],
+                      headers={"User-Agent": "OrangeFox-Action-Builder"},
+                  )
+                  with urllib.request.urlopen(dl_req, timeout=60) as r, open(out_path, "wb") as f:
+                      f.write(r.read())
+
+                  with open(out_path, "rb") as f:
+                      sha = hashlib.sha256(f.read()).hexdigest()
+
+                  digest = asset.get("digest") or ""
+                  if digest.startswith("sha256:"):
+                      expected_sha = digest.split(":", 1)[1].strip().lower()
+                      if sha.lower() != expected_sha:
+                          raise RuntimeError(f"Magisk SHA-256 mismatch: {sha} != {expected_sha}")
+
+                  with zipfile.ZipFile(out_path) as z:
+                      names = set(z.namelist())
+                      if "META-INF/com/google/android/update-binary" not in names or "assets/util_functions.sh" not in names:
+                          raise RuntimeError("Downloaded Magisk file is missing expected flashable entries")
+
+                  print(f"Downloaded {asset['name']} ({os.path.getsize(out_path)} bytes, sha256={sha}) -> {out_path}")
+                  with open(env_path, "a", encoding="utf-8") as ef:
+                      ef.write(f"FOX_USE_SPECIFIC_MAGISK_ZIP={out_path}\n")
+                      ef.write("MAGISK_SOURCE=topjohnwu/Magisk\n")
+                      ef.write(f"MAGISK_TAG={tag}\n")
+                      ef.write(f"MAGISK_ASSET={asset['name']}\n")
+                      ef.write(f"MAGISK_DOWNLOAD_SHA256={sha}\n")
+                  break
+              except Exception as e:
+                  last_err = e
+                  if os.path.exists(out_path):
+                      os.remove(out_path)
+                  if attempt < 3:
+                      wait_s = 5 * attempt
+                      print(f"Magisk fetch attempt {attempt} failed ({e}); retrying in {wait_s}s...")
+                      time.sleep(wait_s)
+          else:
+              if allow_fallback:
+                  print(f"::warning::Could not fetch latest Magisk ({last_err}); falling back to bundled Magisk.")
+                  with open(env_path, "a", encoding="utf-8") as ef:
+                      ef.write("MAGISK_SOURCE=orangefox-bundled-fallback\n")
+                      ef.write("MAGISK_TAG=bundled\n")
+                      ef.write("MAGISK_ASSET=bundled\n")
+                      ef.write("MAGISK_DOWNLOAD_SHA256=none\n")
+              else:
+                  print(f"::error::Failed to download and verify latest official Magisk: {last_err}")
+                  raise SystemExit(1)
+          PY
+
+      - name: Build OrangeFox boot/vendor_boot image
+        shell: bash
+        env:
+          FOX_VARIANT: ${{ env.VALIDATED_FOX_VARIANT }}
+          OF_MAINTAINER: ${{ env.VALIDATED_MAINTAINER }}
+        run: |
+          set -eo pipefail
+          cd "$BUILD_DIR/orangefox"
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export FOX_BUILD_DEVICE=lisa
+          export USE_CCACHE=0
+          export GOGC=50
+          export CARGO_BUILD_JOBS=1
+          export RAYON_NUM_THREADS=2
+          renice -n 10 -p $$ >/dev/null 2>&1 || true
+          ionice -c 2 -n 7 -p $$ >/dev/null 2>&1 || true
+          if [ -n "${FOX_USE_SPECIFIC_MAGISK_ZIP:-}" ] && [ -f "$FOX_USE_SPECIFIC_MAGISK_ZIP" ]; then
+            echo "Using custom Magisk zip: $FOX_USE_SPECIFIC_MAGISK_ZIP"
+          fi
+
+          source build/envsetup.sh
+          lunch twrp_lisa-bp2a-eng
+          m -j"$VALIDATED_BUILD_JOBS" bootimage
+
+      - name: Collect and verify build outputs
+        run: |
+          set -euo pipefail
+          out_dir="$BUILD_DIR/orangefox/out/target/product/lisa"
+          mkdir -p "$GITHUB_WORKSPACE/release_out"
+
+          echo "=== Output directory contents ==="
+          ls -lh "$out_dir"/OrangeFox-* "$out_dir"/boot.img "$out_dir"/vendor_boot.img "$out_dir"/dtbo.img 2>/dev/null || true
+
+          shopt -s nullglob
+          for pattern in "OrangeFox-*.img" "OrangeFox-*.zip"; do
+            for f in "$out_dir"/$pattern; do
+              cp -v "$f" "$GITHUB_WORKSPACE/release_out/"
+            done
+          done
+
+          if [ -f "$out_dir/boot.img" ]; then
+            cp -v "$out_dir/boot.img" "$GITHUB_WORKSPACE/release_out/"
+          fi
+          if [ -f "$out_dir/vendor_boot.img" ]; then
+            cp -v "$out_dir/vendor_boot.img" "$GITHUB_WORKSPACE/release_out/"
+          fi
+
+          python3 - <<'PY'
+          import glob, hashlib, os, subprocess
+
+          rel_dir = os.path.join(os.environ["GITHUB_WORKSPACE"], "release_out")
+          fox_root = os.path.join(os.environ["BUILD_DIR"], "orangefox")
+
+          def git_rev(path):
+              try:
+                  return subprocess.check_output(
+                      ["git", "-C", path, "rev-parse", "HEAD"],
+                      text=True,
+                      stderr=subprocess.DEVNULL,
+                  ).strip()
+              except Exception:
+                  return "unknown"
+
+          imgs = sorted(glob.glob(os.path.join(rel_dir, "*.img")))
+          zips = sorted(glob.glob(os.path.join(rel_dir, "*.zip")))
+          assert imgs, "No .img outputs found in release_out"
+
+          info_lines = [
+              f"device_tree_commit={os.environ.get('GITHUB_SHA', 'unknown')}",
+              f"manifest_commit={git_rev(os.path.join(fox_root, '.repo', 'manifests'))}",
+              f"bootable_recovery_commit={git_rev(os.path.join(fox_root, 'bootable', 'recovery'))}",
+              f"vendor_recovery_commit={git_rev(os.path.join(fox_root, 'vendor', 'recovery'))}",
+              f"fox_variant={os.environ.get('VALIDATED_FOX_VARIANT', '')}",
+              f"of_maintainer={os.environ.get('VALIDATED_MAINTAINER', '')}",
+              f"magisk_source={os.environ.get('MAGISK_SOURCE', 'unknown')}",
+              f"magisk_tag={os.environ.get('MAGISK_TAG', 'unknown')}",
+              f"magisk_asset={os.environ.get('MAGISK_ASSET', 'unknown')}",
+              f"magisk_download_sha256={os.environ.get('MAGISK_DOWNLOAD_SHA256', 'unknown')}",
+              f"outputs={','.join(os.path.basename(p) for p in imgs + zips)}",
+          ]
+
+          for p in imgs:
+              with open(p, "rb") as f:
+                  magic = f.read(8)
+              sz = os.path.getsize(p)
+              info_lines.append(f"file_{os.path.basename(p)}_size={sz}")
+              info_lines.append(f"file_{os.path.basename(p)}_magic={magic.decode('ascii', 'replace')}")
+
+          info_path = os.path.join(rel_dir, "BUILD_INFO.txt")
+          with open(info_path, "w", encoding="utf-8", newline="\n") as f:
+              f.write("\n".join(info_lines) + "\n")
+          print("=== BUILD_INFO.txt ===")
+          print("\n".join(info_lines))
+          PY
+
+          cd "$GITHUB_WORKSPACE/release_out"
+          sha256sum *.img *.zip BUILD_INFO.txt 2>/dev/null > SHA256SUMS.txt || sha256sum *.img BUILD_INFO.txt > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: release_out/*
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: inputs.publish_release == true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: release_out
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: R12.0-lisa-${{ needs.build.outputs.build_tag }}
+          RELEASE_TITLE: OrangeFox R12.0 lisa (${{ needs.build.outputs.fox_variant }} - ${{ needs.build.outputs.build_tag }})
+        run: |
+          set -euo pipefail
+          notes=$(cat <<'EOF'
+          OrangeFox R12.0 (fox_16.0) built for Xiaomi 11 Lite 5G NE (lisa) on PixelOS 17.
+          - Kernel/DTB/DTBO: PixelOS 17 (5.4.302-qgki)
+          - Pixel format: RGBX_8888
+          - Decryption: Keymaster 4.1 + FBE v2 + metadata encryption + OF_USE_DMCTL
+          EOF
+          )
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release_out/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release_out/* \
+              --title "$RELEASE_TITLE" \
+              --notes "$notes"
+          fi
