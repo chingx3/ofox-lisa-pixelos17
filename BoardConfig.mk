@@ -202,6 +202,9 @@ TW_SUPPORT_INPUT_AIDL_HAPTICS_FIX_OFF := true
 # Android 16/17 logd requires the "logd" control socket or it aborts on startup (task_profiles.json is in recovery/root)
 BOARD_RECOVERY_IMAGE_PREPARE += grep -q "socket logd stream" $(TARGET_RECOVERY_ROOT_OUT)/init.recovery.logd.rc || sed -i "s|^    socket logdr seqpacket|    socket logd stream 0666 logd logd\n    socket logdr seqpacket|" $(TARGET_RECOVERY_ROOT_OUT)/init.recovery.logd.rc;
 
+# Ensure TARGET_VENDOR_RAMDISK_OUT exists before mkbootfs packs $(TARGET_VENDOR_RAMDISK_OUT) + $(TARGET_RECOVERY_ROOT_OUT)
+BOARD_RECOVERY_IMAGE_PREPARE += mkdir -p $(TARGET_VENDOR_RAMDISK_OUT);
+
 # Add PixelOS 17 custom build card (Card 5) to OrangeFox About page while keeping upstream maintainer card intact
 BOARD_RECOVERY_IMAGE_PREPARE += python3 $(DEVICE_PATH)/patch-about-card.py $(TARGET_RECOVERY_ROOT_OUT);
 
