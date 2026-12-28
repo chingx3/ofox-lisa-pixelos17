@@ -8,6 +8,7 @@ DEVICE_PATH := device/xiaomi/lisa
 
 # Shipping API Level
 PRODUCT_SHIPPING_API_LEVEL := 30
+PRODUCT_ENABLE_UFFD_GC := false
 
 # A/B
 AB_OTA_POSTINSTALL_CONFIG += \
