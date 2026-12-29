@@ -67,7 +67,6 @@ BOARD_KERNEL_CMDLINE += swiotlb=0
 BOARD_KERNEL_CMDLINE += pcie_ports=compat
 BOARD_KERNEL_CMDLINE += iptable_raw.raw_before_defrag=1
 BOARD_KERNEL_CMDLINE += ip6table_raw.raw_before_defrag=1
-BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
 
 BOARD_BOOT_HEADER_VERSION := 3
 BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
@@ -171,6 +170,7 @@ TW_EXCLUDE_PYTHON := true
 TW_INCLUDE_RESETPROP := true
 TW_EXTRA_LANGUAGES := true
 TW_INCLUDE_NTFS_3G := true
+TW_USE_LEGACY_BATTERY_SERVICES := true
 
 BOARD_SUPPRESS_SECURE_ERASE := true
 
@@ -187,17 +187,8 @@ BOARD_AVB_VBMETA_SYSTEM_ALGORITHM := SHA256_RSA2048
 BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
 BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX_LOCATION := 1
 
-# Vibrator
-TARGET_RECOVERY_DEVICE_MODULES += \
-    android.hardware.vibrator-V2-ndk.so \
-    libqtivibratoreffectoffload.so
-
-RECOVERY_LIBRARY_SOURCE_FILES += \
-    $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.vibrator-V2-ndk.so \
-    $(TARGET_OUT_VENDOR_SHARED_LIBRARIES)/libqtivibratoreffectoffload.so
-
-TW_SUPPORT_INPUT_AIDL_HAPTICS := true
-TW_SUPPORT_INPUT_AIDL_HAPTICS_FIX_OFF := true
+# Ensure first_stage_ramdisk executables and Windows-safe symlinks exist for normal Android boot
+BOARD_RECOVERY_IMAGE_PREPARE += if [ -d $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/bin ]; then chmod 0755 $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/bin/e2fsck $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/bin/fsck.f2fs $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/bin/linker64; ln -sf fsck.f2fs $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/bin/defrag.f2fs; ln -sf fsck.f2fs $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/bin/dump.f2fs; ln -sf fsck.f2fs $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/bin/resize.f2fs; ln -sf linker64 $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/bin/linker_asan64; ln -sf linker64 $(TARGET_RECOVERY_ROOT_OUT)/first_stage_ramdisk/system/bin/linker_hwasan64; fi;
 
 # Android 16/17 logd requires the "logd" control socket or it aborts on startup (task_profiles.json is in recovery/root)
 BOARD_RECOVERY_IMAGE_PREPARE += grep -q "socket logd stream" $(TARGET_RECOVERY_ROOT_OUT)/init.recovery.logd.rc || sed -i "s|^    socket logdr seqpacket|    socket logd stream 0666 logd logd\n    socket logdr seqpacket|" $(TARGET_RECOVERY_ROOT_OUT)/init.recovery.logd.rc;

@@ -459,8 +459,12 @@ jobs:
           with open(primary_vb, "rb") as f:
               vb = f.read()
           vhv, vpg, _, _, vrsz = struct.unpack_from("<5I", vb, 8)
+          vendor_cmdline = vb[28:2076].split(b"\x00", 1)[0].decode("utf-8", "replace")
           vhsz, vdtbsz, _ = struct.unpack_from("<IIQ", vb, 2096)
           assert vhv == 3 and vpg == 4096, f"Unexpected VNDRBOOT v{vhv} page={vpg}"
+          assert "androidboot.selinux=permissive" not in vendor_cmdline, (
+              f"Unexpected androidboot.selinux=permissive in vendor_cmdline: {vendor_cmdline}"
+          )
           assert vrsz > 10 * 1024 * 1024, f"vendor_boot ramdisk too small ({vrsz} bytes); recovery ramdisk missing!"
           assert vdtbsz > 0, "vendor_boot missing DTB"
           has_avb = (vb[-64:-60] == b"AVBf")
@@ -478,6 +482,9 @@ jobs:
 
           has_recovery = False
           has_about_card5 = False
+          has_first_stage_fstab = False
+          has_modules_load = False
+          has_qti_vibrator_vintf = False
           ui_magisk_ver = "unknown"
           ko_count = 0
           pos = 0
@@ -494,6 +501,12 @@ jobs:
                   break
               if fn == "system/bin/recovery":
                   has_recovery = True
+              elif fn == "first_stage_ramdisk/fstab.default":
+                  has_first_stage_fstab = True
+              elif fn == "lib/modules/modules.load":
+                  has_modules_load = True
+              elif fn == "vendor/etc/vintf/manifest/vendor.qti.hardware.vibrator.service.xml":
+                  has_qti_vibrator_vintf = True
               elif fn == "twres/pages/settings.xml":
                   has_about_card5 = (b"%card5_y%" in fd and b"%card5_btn_y%" in fd)
               elif fn == "twres/ui.xml":
@@ -504,6 +517,9 @@ jobs:
                   ko_count += 1
 
           assert has_recovery, "Missing system/bin/recovery in vendor_boot ramdisk"
+          assert has_first_stage_fstab, "Missing first_stage_ramdisk/fstab.default in vendor_boot ramdisk"
+          assert has_modules_load, "Missing lib/modules/modules.load in vendor_boot ramdisk"
+          assert not has_qti_vibrator_vintf, "Unexpected vendor.qti.hardware.vibrator.service.xml in vendor_boot ramdisk"
           assert has_about_card5, "Missing About Card 5 in twres/pages/settings.xml"
           assert ko_count >= 11, f"Expected at least 11 .ko modules, found {ko_count}"
 
@@ -511,7 +527,11 @@ jobs:
               f"vb_ramdisk_size={vrsz}",
               f"vb_dtb_size={vdtbsz}",
               f"vb_avb_footer={has_avb}",
+              f"vb_cmdline_enforcing={'androidboot.selinux=permissive' not in vendor_cmdline}",
               f"vb_has_recovery={has_recovery}",
+              f"vb_has_first_stage_fstab={has_first_stage_fstab}",
+              f"vb_has_modules_load={has_modules_load}",
+              f"vb_qti_vibrator_vintf_removed={not has_qti_vibrator_vintf}",
               f"vb_about_card5={has_about_card5}",
               f"vb_ui_magisk_ver={ui_magisk_ver}",
               f"vb_ko_count={ko_count}",
