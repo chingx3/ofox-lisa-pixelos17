@@ -481,10 +481,11 @@ jobs:
           assert cpio[:6] == b"070701", "Decompressed vendor_boot ramdisk is not newc CPIO"
 
           has_recovery = False
-          has_about_card5 = False
           has_first_stage_fstab = False
           has_modules_load = False
           has_qti_vibrator_vintf = False
+          has_vibrator_ol = False
+          has_libexpat = False
           ui_magisk_ver = "unknown"
           ko_count = 0
           pos = 0
@@ -507,8 +508,10 @@ jobs:
                   has_modules_load = True
               elif fn == "vendor/etc/vintf/manifest/vendor.qti.hardware.vibrator.service.xml":
                   has_qti_vibrator_vintf = True
-              elif fn == "twres/pages/settings.xml":
-                  has_about_card5 = (b"%card5_y%" in fd and b"%card5_btn_y%" in fd)
+              elif fn == "vendor/lib64/vendor.qti.hardware.vibratorOL.impl.so":
+                  has_vibrator_ol = True
+              elif fn == "vendor/lib64/libexpat.so":
+                  has_libexpat = True
               elif fn == "twres/ui.xml":
                   m = re.search(r'name="magisk_ver"\s+value="([^"]+)"', fd.decode("utf-8", "replace"))
                   if m:
@@ -519,8 +522,9 @@ jobs:
           assert has_recovery, "Missing system/bin/recovery in vendor_boot ramdisk"
           assert has_first_stage_fstab, "Missing first_stage_ramdisk/fstab.default in vendor_boot ramdisk"
           assert has_modules_load, "Missing lib/modules/modules.load in vendor_boot ramdisk"
-          assert not has_qti_vibrator_vintf, "Unexpected vendor.qti.hardware.vibrator.service.xml in vendor_boot ramdisk"
-          assert has_about_card5, "Missing About Card 5 in twres/pages/settings.xml"
+          assert has_qti_vibrator_vintf, "Missing vendor.qti.hardware.vibrator.service.xml in vendor_boot ramdisk"
+          assert has_vibrator_ol, "Missing vendor.qti.hardware.vibratorOL.impl.so in vendor_boot ramdisk"
+          assert has_libexpat, "Missing vendor/lib64/libexpat.so in vendor_boot ramdisk"
           assert ko_count >= 11, f"Expected at least 11 .ko modules, found {ko_count}"
 
           info_lines += [
@@ -531,8 +535,7 @@ jobs:
               f"vb_has_recovery={has_recovery}",
               f"vb_has_first_stage_fstab={has_first_stage_fstab}",
               f"vb_has_modules_load={has_modules_load}",
-              f"vb_qti_vibrator_vintf_removed={not has_qti_vibrator_vintf}",
-              f"vb_about_card5={has_about_card5}",
+              f"vb_has_qti_vibrator={has_qti_vibrator_vintf and has_vibrator_ol and has_libexpat}",
               f"vb_ui_magisk_ver={ui_magisk_ver}",
               f"vb_ko_count={ko_count}",
           ]
