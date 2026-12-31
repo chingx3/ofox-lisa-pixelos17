@@ -15,6 +15,7 @@ Device tree for building OrangeFox Recovery **R12.0** (`fox_16.0`) tailored for 
 - Decrypts Android 17 PixelOS `/data` (`f2fs`, `inlinecrypt`, `wrappedkey_v0`, metadata encryption, Keymaster 4.1) cleanly.
 - Normal PixelOS 17 OS boot works cleanly with stock `first_stage_ramdisk/` and clean `vendor_cmdline` (no `androidboot.selinux=permissive`).
 - PixelOS 17 AIDL vibrator HAL (`vendor.qti.hardware.vibrator.service`, VINTF XML, 8 vendor libs including `libexpat.so`, and `aw8624_haptic`) works physically in OrangeFox Recovery under SELinux `Enforcing` with zero touch lag.
+- `android.hardware.boot@1.2::IBootControl` (`bootctl`) and full Virtual A/B ADB Sideload OTA flashing (PixelOS 17 OTA ZIP to inactive slot and reboot into OS) work end-to-end.
 - Magisk `v31.1` label is present in the ramdisk.
 
 ## Applied in Source (Not Yet Rebuilt or Tested in CI)
@@ -25,13 +26,13 @@ The following permanent fixes are committed on `fox_16.0` for the next build (Bu
 - Added `TW_USE_LEGACY_BATTERY_SERVICES := true` in `BoardConfig.mk` to stop 1-second `android.hardware.health.IHealth/default` log spam (not yet tested in recovery).
 - Bundled stock PixelOS 17 `first_stage_ramdisk/` regular files (19 files) and 0-byte `lib/modules/modules.load` in `recovery/root/`, with `BOARD_RECOVERY_IMAGE_PREPARE` setting `0755` permissions and creating the 5 Windows-safe symlinks (`defrag.f2fs`, `dump.f2fs`, `resize.f2fs`, `linker_asan64`, `linker_hwasan64`).
 - Removed `BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive` from `BoardConfig.mk`.
-- Added CI verification checks in `.github/workflows/build-orangefox.yml` for `first_stage_ramdisk/fstab.default`, `lib/modules/modules.load`, absence of `androidboot.selinux=permissive` in `vendor_cmdline`, and presence of the PixelOS 17 vibrator HAL files.
+- Added `vendor/etc/vintf/manifest/android.hardware.boot@1.2.xml` and `start boot-hal-1-2` in `init.recovery.qcom.rc` so `update_engine_sideload` and `bootctl` can access `android.hardware.boot@1.2::IBootControl/default`.
+- Added CI verification checks in `.github/workflows/build-orangefox.yml` for `first_stage_ramdisk/fstab.default`, `lib/modules/modules.load`, `vendor/etc/vintf/manifest/android.hardware.boot@1.2.xml`, absence of `androidboot.selinux=permissive` in `vendor_cmdline`, and presence of the PixelOS 17 vibrator HAL files.
 
 ## Not Yet Tested on Device
 
 - Fresh CI build from the updated source tree (Build #8).
 - Format Data flow (`dmctl` metadata removal + `make_f2fs` + reboot back to OS).
-- ADB sideload / OTA ZIP flashing.
 - Backup and Restore of partitions and `/data`.
 
 ## Build via GitHub Actions

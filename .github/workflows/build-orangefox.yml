@@ -483,6 +483,7 @@ jobs:
           has_recovery = False
           has_first_stage_fstab = False
           has_modules_load = False
+          has_bootctrl_vintf = False
           has_qti_vibrator_vintf = False
           has_vibrator_ol = False
           has_libexpat = False
@@ -506,6 +507,8 @@ jobs:
                   has_first_stage_fstab = True
               elif fn == "lib/modules/modules.load":
                   has_modules_load = True
+              elif fn == "vendor/etc/vintf/manifest/android.hardware.boot@1.2.xml":
+                  has_bootctrl_vintf = True
               elif fn == "vendor/etc/vintf/manifest/vendor.qti.hardware.vibrator.service.xml":
                   has_qti_vibrator_vintf = True
               elif fn == "vendor/lib64/vendor.qti.hardware.vibratorOL.impl.so":
@@ -522,6 +525,7 @@ jobs:
           assert has_recovery, "Missing system/bin/recovery in vendor_boot ramdisk"
           assert has_first_stage_fstab, "Missing first_stage_ramdisk/fstab.default in vendor_boot ramdisk"
           assert has_modules_load, "Missing lib/modules/modules.load in vendor_boot ramdisk"
+          assert has_bootctrl_vintf, "Missing vendor/etc/vintf/manifest/android.hardware.boot@1.2.xml in vendor_boot ramdisk"
           assert has_qti_vibrator_vintf, "Missing vendor.qti.hardware.vibrator.service.xml in vendor_boot ramdisk"
           assert has_vibrator_ol, "Missing vendor.qti.hardware.vibratorOL.impl.so in vendor_boot ramdisk"
           assert has_libexpat, "Missing vendor/lib64/libexpat.so in vendor_boot ramdisk"
@@ -535,6 +539,7 @@ jobs:
               f"vb_has_recovery={has_recovery}",
               f"vb_has_first_stage_fstab={has_first_stage_fstab}",
               f"vb_has_modules_load={has_modules_load}",
+              f"vb_has_bootctrl_vintf={has_bootctrl_vintf}",
               f"vb_has_qti_vibrator={has_qti_vibrator_vintf and has_vibrator_ol and has_libexpat}",
               f"vb_ui_magisk_ver={ui_magisk_ver}",
               f"vb_ko_count={ko_count}",
