@@ -196,6 +196,9 @@ BOARD_RECOVERY_IMAGE_PREPARE += grep -q "socket logd stream" $(TARGET_RECOVERY_R
 # Ensure TARGET_VENDOR_RAMDISK_OUT exists before mkbootfs packs $(TARGET_VENDOR_RAMDISK_OUT) + $(TARGET_RECOVERY_ROOT_OUT)
 BOARD_RECOVERY_IMAGE_PREPARE += mkdir -p $(TARGET_VENDOR_RAMDISK_OUT);
 
+# Add PixelOS 17 custom build card (Card 5) to OrangeFox About page while keeping upstream maintainer card intact
+BOARD_RECOVERY_IMAGE_PREPARE += python3 $(DEVICE_PATH)/patch-about-card.py $(TARGET_RECOVERY_ROOT_OUT);
+
 # Vibrator (PixelOS 17 AIDL IVibrator/default for aw8624_haptic; prebuilt binary + libs in recovery/root)
 TW_SUPPORT_INPUT_AIDL_HAPTICS := true
 TW_SUPPORT_INPUT_AIDL_HAPTICS_FIX_OFF := true
